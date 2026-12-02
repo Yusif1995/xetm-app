@@ -86,6 +86,32 @@ function NextJuzArt() {
   );
 }
 
+// A finished juz goes back to reading: "Bitib" → "Geri qaytar" is pressed → pages left again
+function ReopenArt() {
+  const k = useStep(3, 1500);
+  const done = k < 2;
+  return (
+    <div className="absolute inset-0 flex items-center justify-center px-6">
+      <div className="w-full max-w-[260px] bg-white rounded-2xl shadow-card p-4 flex flex-col gap-3 text-left">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-display text-[28px] leading-none text-ink">Cüz 3</span>
+          <span className={`inline-flex items-center gap-1 text-[12px] font-extrabold px-2.5 py-1 rounded-full transition-colors duration-500 ${done ? "bg-donebg text-donetext" : "bg-sand text-muted"}`}>
+            {done ? <><CheckSvg /> Bitib</> : "Oxunur"}
+          </span>
+        </div>
+        <div className="flex gap-1.5">
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} className={`h-2.5 flex-1 rounded-full transition-colors duration-500 ${done || i < 2 ? "bg-[#2FBF71]" : "bg-sand"}`} />
+          ))}
+        </div>
+        <span className={`self-start text-[13px] font-bold px-3 py-1.5 rounded-xl transition-colors duration-300 ${k === 1 ? "bg-mint text-forest" : "text-forest"}`}>
+          {done ? "Geri qaytar" : "2 səhifə qalıb"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 // Each feature acted out on the real page, in the reader's colours
 function Art({ art }: { art: ReleaseArt }) {
   switch (art) {
@@ -124,6 +150,8 @@ function Art({ art }: { art: ReleaseArt }) {
       );
     case "nextJuz":
       return <div aria-hidden="true"><NextJuzArt /></div>;
+    case "reopen":
+      return <div aria-hidden="true"><ReopenArt /></div>;
     case "sideways":
       return (
         <div className="wn-mini wn-side" aria-hidden="true">

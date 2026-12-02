@@ -2,7 +2,7 @@
 // Add a release at the top for every update members should hear about; `id` must be new each time.
 // `art` picks one of the drawings in WhatsNew.tsx.
 
-export type ReleaseArt = "meal" | "listen" | "hold" | "nextJuz" | "sideways" | "toolbar";
+export type ReleaseArt = "meal" | "listen" | "hold" | "nextJuz" | "sideways" | "toolbar" | "reopen";
 
 export interface ReleaseSlide {
   title: string;
@@ -17,6 +17,17 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    id: "2026-12-02-reopen",
+    date: "2 dekabr",
+    slides: [
+      {
+        title: "Səhvən bitirdiniz? Geri qaytarın",
+        text: "Cüzü təsadüfən «bütöv oxudum» kimi qeyd etsəniz, «Səhifələrim»də «Bitirdiyim cüzlər» bölməsində «Geri qaytar» düyməsini basın. Son basışda qeyd olunan səhifələr yenidən oxunmamış olur. Bu 7 gün ərzində mümkündür.",
+        art: "reopen",
+      },
+    ],
+  },
   {
     id: "2026-11-17-anim",
     date: "17 noyabr",

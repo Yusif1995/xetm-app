@@ -99,6 +99,31 @@ export function openAssignmentsOf(assignments: Assignment[], uid: string): Assig
     .sort((a, b) => a.distribution - b.distribution || a.khatm - b.khatm || a.juz - b.juz);
 }
 
+// How long a finished juz can still be reopened by its holder (a mistaken "finished" tap)
+export const REOPEN_DAYS = 7;
+
+// The member's most recently finished juz, if it can still be reopened, with the pages to unmark:
+// only those marked in the tap that finished it (their time equals doneAt). Pages read on earlier
+// days and pages a friend read stay marked.
+export function reopenableJuz(
+  assignments: Assignment[],
+  uid: string,
+  now: Date = new Date()
+): { assignment: Assignment; pages: number[] } | null {
+  const last = assignments
+    .filter((a) => a.uid === uid && a.done && !!a.doneAt)
+    .sort((a, b) => (b.doneAt as string).localeCompare(a.doneAt as string))[0];
+  if (!last) return null;
+  const age = now.getTime() - new Date(last.doneAt as string).getTime();
+  if (!(age >= 0 && age < REOPEN_DAYS * 24 * 60 * 60 * 1000)) return null;
+  const helped = helperPages(last);
+  const readByFriend = last.readBy || {};
+  const pages = (last.completedPages || []).filter((p) =>
+    last.completedAt?.[String(p)] === last.doneAt && !helped.has(p) && !readByFriend[String(p)]
+  );
+  return pages.length > 0 ? { assignment: last, pages } : null;
+}
+
 export type ReaderState = "notStarted" | "reading" | "finished";
 
 // ---------- what the Qrup screen shows (finished rounds move to the archive) ----------

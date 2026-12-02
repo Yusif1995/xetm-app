@@ -11,7 +11,7 @@ import {
   markMemberMessageRead
 } from "@/lib/db";
 import { useGroupAssignments, useMyGroupMessage, useThreadSummary } from "@/lib/useGroupData";
-import { helperPages, helpTasksOf, memberStats, openAssignmentsOf } from "@/lib/khatm";
+import { helperPages, helpTasksOf, memberStats, openAssignmentsOf, reopenableJuz } from "@/lib/khatm";
 import { SectionTabs } from "@/components/dash";
 import { useCallback, useEffect, useState, useRef, Suspense } from "react";
 import Link from "next/link";
@@ -180,6 +180,11 @@ function DashboardContent() {
   const helpTasks = helpTasksOf(assignments, user.uid);
 
   const mine = memberStats(assignments, user.uid);
+  // A juz finished in the last day: point to "Səhifələrim", where a mistaken tap can be undone
+  const reopen = reopenableJuz(assignments, user.uid);
+  const recentlyFinished = reopen && reopen.assignment.doneAt
+    && Date.now() - new Date(reopen.assignment.doneAt).getTime() < 24 * 60 * 60 * 1000
+    ? reopen.assignment : null;
 
   const targetTitle = current
     ? `Cüz ${current.juz} · Səhifə ${pageRangesLabel(sortedPages)}`
@@ -398,6 +403,17 @@ current && (
   );
   const statusNode = (
     <>
+              {!undo && recentlyFinished && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] md:text-sm text-muted">
+                  <span>Cüz {recentlyFinished.juz}-ü səhvən bitmiş kimi qeyd etdin?</span>
+                  <Link
+                    href="/readings#bitirdiklerim"
+                    className="press min-h-[40px] inline-flex items-center px-3 -mx-1 rounded-xl font-bold text-forest hover:bg-mint"
+                  >
+                    Geri qaytar
+                  </Link>
+                </div>
+              )}
               {undo && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] md:text-sm text-muted">
                   <span>Səhifə {undo.label} qeyd olundu.</span>

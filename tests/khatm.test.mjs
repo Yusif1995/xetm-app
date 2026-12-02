@@ -14,6 +14,7 @@ import {
   activeDistributions,
   activeKhatms,
   readerStateInDistribution,
+  reopenableJuz,
 } from "../src/lib/khatm.ts";
 
 // Deterministic random numbers for repeatable tests
@@ -269,5 +270,40 @@ describe("Qrup screen: distributions and khatms in view", () => {
     const partly = distribute(k1, people.slice(0, 5), rng, 2);
     assert.deepEqual(activeKhatms([...k1, ...partly]), [2]);
     assert.deepEqual(activeKhatms([]), []);
+  });
+});
+describe("reopening a juz finished by mistake", () => {
+  const DONE = "2026-12-01T10:00:00.000Z";
+  const EARLIER = "2026-11-30T09:00:00.000Z";
+  const now = new Date("2026-12-02T10:00:00.000Z");
+  const juz = (over = {}) => ({
+    id: "a1", uid: "u1", khatm: 1, juz: 3, distribution: 1,
+    pages: [41, 42, 43, 44], completedPages: [41, 42, 43, 44],
+    completedAt: { 41: EARLIER, 42: EARLIER, 43: DONE, 44: DONE },
+    done: true, doneAt: DONE, startDate: "", endDate: "", createdAt: "",
+    ...over,
+  });
+
+  test("only the pages of the finishing tap go back", () => {
+    const r = reopenableJuz([juz()], "u1", now);
+    assert.equal(r.assignment.id, "a1");
+    assert.deepEqual(r.pages, [43, 44]);
+  });
+
+  test("a friend's pages stay marked", () => {
+    const r = reopenableJuz([juz({ helpers: [{ uid: "u2", pages: [44], at: EARLIER }] })], "u1", now);
+    assert.deepEqual(r.pages, [43]);
+  });
+
+  test("the most recently finished juz is chosen", () => {
+    const later = "2026-12-01T12:00:00.000Z";
+    const other = juz({ id: "a2", juz: 4, completedAt: { 41: later, 42: later, 43: later, 44: later }, doneAt: later });
+    assert.equal(reopenableJuz([juz(), other], "u1", now).assignment.id, "a2");
+  });
+
+  test("not after the reopen window, not for someone else, not for an open juz", () => {
+    assert.equal(reopenableJuz([juz()], "u1", new Date("2026-12-09T10:00:01.000Z")), null);
+    assert.equal(reopenableJuz([juz()], "u2", now), null);
+    assert.equal(reopenableJuz([juz({ done: false, doneAt: null })], "u1", now), null);
   });
 });

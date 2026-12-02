@@ -1,15 +1,15 @@
 "use client";
 
 import { useAuth } from "@/lib/auth";
-import { isUserApprovedInGroup } from "@/lib/db";
+import { isUserApprovedInGroup, toggleAssignmentPages } from "@/lib/db";
 import { useState } from "react";
 import AppLayout from "@/components/AppLayout";
 import Link from "next/link";
 import { khatmLabel } from "@/lib/quran";
 import { formatIsoDateAz } from "@/lib/dates";
-import { helperPages, memberStats, openAssignmentsOf } from "@/lib/khatm";
+import { helperPages, memberStats, openAssignmentsOf, reopenableJuz, type Assignment } from "@/lib/khatm";
 import { useGroupAssignments } from "@/lib/useGroupData";
-import { Card, IconBook, LoadingScreen, PageHeader, btn } from "@/components/ui";
+import { Card, IconBook, LoadingScreen, PageHeader, btn, button } from "@/components/ui";
 import { MyOverview } from "@/components/MyOverview";
 import { JuzBadge } from "@/components/GroupWidgets";
 import { PageMedal } from "@/components/ornament";
@@ -35,6 +35,7 @@ export default function ReadingsPage() {
   const current = myOpen[0] || null;
   const queued = myOpen.slice(1);
   const mine = memberStats(assignments, user.uid);
+  const reopen = reopenableJuz(assignments, user.uid);
 
 
   // Nothing to read right now
@@ -60,7 +61,7 @@ export default function ReadingsPage() {
               <Link href="/analytics" className={btn.outline}>Analitikama bax</Link>
             </div>
           </section>
-          <FinishedList items={mine.juzDone} />
+          <FinishedList items={mine.juzDone} groupId={activeGroupId} reopen={reopen} />
         </div>
       </AppLayout>
     );
@@ -209,7 +210,7 @@ export default function ReadingsPage() {
               );
             })()}
 
-            <FinishedList items={mine.juzDone} />
+            <FinishedList items={mine.juzDone} groupId={activeGroupId} reopen={reopen} />
           </div>
         </div>
       </div>
@@ -217,7 +218,11 @@ export default function ReadingsPage() {
   );
 }
 
-function FinishedList({ items }: { items: { khatm: number; juz: number; doneAt: string | null }[] }) {
+function FinishedList({ items, groupId, reopen }: {
+  items: { khatm: number; juz: number; doneAt: string | null }[];
+  groupId: string;
+  reopen: { assignment: Assignment; pages: number[] } | null;
+}) {
   if (items.length === 0) return null;
   return (
     <Card id="bitirdiklerim" className="scroll-mt-28">
@@ -237,6 +242,61 @@ function FinishedList({ items }: { items: { khatm: number; juz: number; doneAt: 
           />
         ))}
       </div>
+      {reopen && <ReopenJuz key={reopen.assignment.id} groupId={groupId} {...reopen} />}
     </Card>
+  );
+}
+
+// A mistaken "finished" tap: reopen the last finished juz. Only the pages marked in that tap go
+// back to unread; the juz returns to "Mənim cüzüm" and the reading continues from there.
+function ReopenJuz({ groupId, assignment, pages }: { groupId: string; assignment: Assignment; pages: number[] }) {
+  const [step, setStep] = useState<"idle" | "confirm" | "busy">("idle");
+  const [error, setError] = useState("");
+  const sorted = [...pages].sort((a, b) => a - b);
+  const range = sorted.length > 1 ? `${sorted[0]}–${sorted[sorted.length - 1]}` : `${sorted[0]}`;
+
+  const reopen = async () => {
+    setStep("busy");
+    setError("");
+    try {
+      await toggleAssignmentPages(groupId, assignment.id, sorted, false);
+    } catch (err) {
+      console.error("Error reopening juz:", err);
+      setError("Alınmadı. İnterneti yoxla və yenidən cəhd et.");
+      setStep("confirm");
+    }
+  };
+
+  if (step === "idle") {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[13px] md:text-sm text-muted">
+        <span>Cüz {assignment.juz}-ü səhvən bitmiş kimi qeyd etdin?</span>
+        <button
+          type="button"
+          onClick={() => setStep("confirm")}
+          className="press min-h-[40px] px-3 -mx-1 rounded-xl font-bold text-forest hover:bg-mint"
+        >
+          Geri qaytar
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div role="group" aria-label={`Cüz ${assignment.juz}-ü geri qaytar`} className="flex flex-col gap-2.5 rounded-btn bg-sand px-4 py-3.5">
+      <p className="m-0 text-sm text-ink">
+        Səhifə {range} yenidən oxunmamış olacaq və Cüz {assignment.juz} «Mənim cüzüm»ə qayıdacaq.
+        Əvvəlki günlərdə qeyd etdiyin səhifələr olduğu kimi qalır.
+      </p>
+      {error && <p role="alert" className="m-0 text-[13px] font-semibold text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={reopen} disabled={step === "busy"} className={button("primary")}>
+          {step === "busy" ? "Qaytarılır..." : "Bəli, geri qaytar"}
+        </button>
+        <button type="button" onClick={() => { setStep("idle"); setError(""); }} disabled={step === "busy"} className={btn.outline}>
+          İmtina
+        </button>
+      </div>
+    </div>
   );
 }
