@@ -10,7 +10,7 @@ import {
 } from "firebase/auth";
 import { auth, db } from "./firebase";
 import { clearPendingInvite, readPendingInvite } from "./invite";
-import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { clearIndexedDbPersistence, doc, getDoc, onSnapshot, terminate } from "firebase/firestore";
 import {
   getUserDoc,
   fetchUserDoc,
@@ -167,49 +167,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     throw lastError;
   };
 
-  // Get or create the user doc, apply a pending invite and restore group memberships
+  // Get or create the user doc and apply a pending invite
   const loadOrCreateUser = async (firebaseUser: FirebaseUser): Promise<UserDoc> => {
-    let userDoc = await fetchUserDocWithRetry(firebaseUser.uid);
+    const userDoc = await fetchUserDocWithRetry(firebaseUser.uid);
     const inviteGroupId = getInviteGroupId();
     if (!userDoc) {
-      userDoc = await createUserDoc(
+      return createUserDoc(
         firebaseUser.uid,
         firebaseUser.displayName || "",
         firebaseUser.email || "",
         firebaseUser.photoURL || "",
         inviteGroupId
       );
-    } else {
-      userDoc = await syncUserInvite(firebaseUser, userDoc, inviteGroupId);
     }
-
-    try {
-      userDoc = await restoreGroupMemberships(userDoc);
-    } catch (err) {
-      console.error("Error restoring group memberships:", err);
-    }
-    try {
-      await migrateOwnPrivateData(userDoc);
-      const priv = await getDoc(privateDocRef(userDoc.uid));
-      const name = (priv.exists() ? priv.data().name : "") || userDoc.name || "";
-      await publishProfileToGroups(userDoc.uid, name, userDoc.groupIds || []);
-    } catch (err) {
-      console.error("Error moving private data:", err);
-    }
-    return userDoc;
+    return syncUserInvite(firebaseUser, userDoc, inviteGroupId);
   };
 
-  const handleUserChange = async (firebaseUser: FirebaseUser | null) => {
-    if (firebaseUser) {
-      const userDoc = await loadOrCreateUser(firebaseUser);
-      
-      setUser(userDoc);
-      // Set cookies for middleware
-      Cookies.set("khatm_uid", firebaseUser.uid, { expires: 30, path: "/" });
-    } else {
-      setUser(null);
-      Cookies.remove("khatm_uid", { path: "/" });
-    }
+  // Housekeeping after the app is shown. Never awaited by the start-up: a write's promise only
+  // settles once the server confirms it, so on a weak connection awaiting these kept the app on
+  // its loading screen until it was closed. The user doc listener picks up whatever changes.
+  const maintainUser = (userDoc: UserDoc) => {
+    (async () => {
+      let current = userDoc;
+      try {
+        current = await restoreGroupMemberships(current);
+      } catch (err) {
+        console.error("Error restoring group memberships:", err);
+      }
+      try {
+        await migrateOwnPrivateData(current);
+        const priv = await getDoc(privateDocRef(current.uid));
+        const name = (priv.exists() ? priv.data().name : "") || current.name || "";
+        await publishProfileToGroups(current.uid, name, current.groupIds || []);
+      } catch (err) {
+        console.error("Error moving private data:", err);
+      }
+    })();
   };
 
   useEffect(() => {
@@ -228,6 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           // Set initial user state
           setUser(userDoc);
+          maintainUser(userDoc);
           Cookies.set("khatm_uid", firebaseUser.uid, { expires: 30, path: "/" });
 
           const userDocRef = doc(db, "users", firebaseUser.uid);
@@ -295,9 +289,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const healOwnedGroups = async () => {
       try {
-        const { collection, getDocs, query, where, doc: fsDoc, updateDoc, arrayUnion } = await import("firebase/firestore");
+        const { collection, getDocsFromServer, query, where, doc: fsDoc, updateDoc, arrayUnion } = await import("firebase/firestore");
         const q = query(collection(db, "groups"), where("createdBy", "==", user.uid));
-        const snap = await getDocs(q);
+        // Server only: a deleted group still saved on the device must not be linked again
+        const snap = await getDocsFromServer(q);
         const ownedGroups = snap.docs.map((d) => ({ id: d.id, ...d.data() } as GroupDoc));
         if (ownedGroups.length === 0) return;
 
@@ -333,8 +328,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const provider = new GoogleAuthProvider();
     try {
       const result = await signInWithPopup(auth, provider);
-      await handleUserChange(result.user);
-      setLoading(false);
+      // The auth listener loads the user, keeps it live and ends the loading state; setting the
+      // user here as well could overwrite its newer copy with an older one.
+      Cookies.set("khatm_uid", result.user.uid, { expires: 30, path: "/" });
       if (typeof window !== "undefined") {
         router.push("/dashboard" + window.location.search);
       } else {
@@ -351,9 +347,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     try {
       await signOut(auth);
-      await handleUserChange(null);
-      setLoading(false);
-      router.push("/");
+      setUser(null);
+      Cookies.remove("khatm_uid", { path: "/" });
+      // Wipe the Firestore data saved on the device (private profile, messages) so the next
+      // person on a shared phone cannot read it, then start clean.
+      try {
+        await terminate(db);
+        await clearIndexedDbPersistence(db);
+      } catch (err) {
+        console.error("Error clearing saved data:", err);
+      }
+      window.location.assign("/");
     } catch (error) {
       console.error("Logout error:", error);
       setLoading(false);

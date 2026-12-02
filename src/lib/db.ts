@@ -10,6 +10,7 @@ import {
   arrayRemove, 
   collection, 
   getDocs, 
+  getDocsFromServer,
   query, 
   orderBy,
   serverTimestamp,
@@ -570,9 +571,11 @@ function notifyOwnerOfJoinRequest(groupId: string): void {
 }
 
 // Groups whose members map lists this user (owner, approved member or pending)
+// Read from the server only: this list decides writes, and a copy saved on the device could still
+// show a group the user has since been removed from.
 export async function getMyGroupMemberships(uid: string): Promise<GroupDoc[]> {
   const q = query(collection(db, "groups"), where(`members.${uid}`, "in", ["owner", "member", "pending"]));
-  const snap = await getDocs(q);
+  const snap = await getDocsFromServer(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as GroupDoc));
 }
 

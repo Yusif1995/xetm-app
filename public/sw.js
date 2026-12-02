@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xetm-cache-v1';
+const CACHE_NAME = 'xetm-cache-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.webmanifest',
@@ -43,29 +43,37 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Mushaf pages, meal and Next.js build files never change under the same URL and the server
+  // sends them with a one-year immutable cache header, so the browser's own cache keeps them.
+  // Copying them here as well only grew the storage (and in `next dev` the chunk names are not
+  // hashed, so a copy here would serve stale code).
+  if (
+    url.pathname.startsWith('/mushaf/') ||
+    url.pathname.startsWith('/meal/') ||
+    url.pathname.startsWith('/_next/')
+  ) {
+    return;
+  }
+
+  // Pages: the network first, the saved copy only when the network fails. No timer: an old saved
+  // page after a deploy would point at build files the server no longer has.
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // If the request was successful, clone it and put it in the cache
         if (response.status === 200 && response.type === 'basic') {
-          const responseToCache = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
         }
         return response;
       })
-      .catch(() => {
-        // If network request fails, try to get it from cache
-        return caches.match(event.request).then((cachedResponse) => {
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          // Fallback to index if it's a page navigation request
-          if (event.request.mode === 'navigate') {
-            return caches.match('/');
-          }
-        });
+      .catch(async (err) => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') {
+          const home = await caches.match('/');
+          if (home) return home;
+        }
+        throw err;
       })
   );
 });

@@ -1,6 +1,12 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "dummy-api-key-for-prerendering-builds",
@@ -14,6 +20,22 @@ const firebaseConfig = {
 // Start Firebase
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+
+// In the browser, keep Firestore data on the device so the app opens from what it already has
+// instead of waiting on the network (a home-screen app often opens on a weak connection).
+function startFirestore(): Firestore {
+  if (typeof window === "undefined") return getFirestore(app);
+  try {
+    return initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+  } catch (err) {
+    // Already started (hot reload). A device that refuses storage does not land here: Firestore
+    // reports that later and keeps the data in memory.
+    console.warn("Firestore already started, reusing it:", err);
+    return getFirestore(app);
+  }
+}
+const db = startFirestore();
 
 export { app, auth, db };
